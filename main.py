@@ -1,4 +1,4 @@
-#part 1:load database_erl from the .env file
+#part 1:load database_url from the .env file
 import os
 from dotenv import load_dotenv
 load_dotenv()
@@ -33,11 +33,11 @@ class Student(Base):
 Base.metadata.create_all(bind=engine)      #metadata means jitne bhi tables h unse create krenge
 print("Table created successfully")
 
-#part 5: pydantic schemas for input(StudentCreate, studentUPdate)
-from pydantic import BaseModel, Field, field_validator
+#part 5: pydantic schemas for input(StudentCreate, studentUpdate)
+from pydantic import BaseModel, Field, field_validator, computed_field, ConfigDict
 from fastapi import HTTPException
 class StudentCreate(BaseModel):    #pydantic model
-    id     :str   =Field(..., examples=["S002"])
+    id     :str   =Field(..., examples=["S002"])    #... means its imp to give the name
     name   :str   =Field(...,min_length=2,max_length=50)
     age    :int   =Field(...,gt=0,le=100)
     course :str   =Field(...,max_lrnght=50)
@@ -46,6 +46,71 @@ class StudentCreate(BaseModel):    #pydantic model
     @field_validator("name")
     @classmethod
     def check_name(cls,value):
-        if value.replace(" ","").isalpha():
+        if not value.replace(" ","").isalpha():
+            raise ValueError("name must contain only letters nd spaces")
+        return value.title()   #value title means if we r writing smthing like this Palak waje so it'll return like this Palak Waje
+
+class StudentUpdate(BaseModel):   #pydantic model
+    id     :str |None   =Field(None, examples=["S002"])
+    name   :str |None  =Field(None,min_length=2,max_length=50)
+    age    :int |None  =Field(None,gt=0,le=100)
+    course :str |None  =Field(None,max_lrnght=50)
+    marks  :int |None  =Field(None, ge=0,le=100)
+
+    @field_validator("name")
+    @classmethod
+    def check_name(cls,value):
+        if not value.replace(" ","").isalpha():
             raise ValueError("name must contain only letters nd spaces")
         return value.title()
+
+#part 6: pydantic schemmas for output(StudentResponse,StudentPage, Message)
+#this is most basically used to show the o/p in a way we wants
+#from_attributes=true lets pydantic read student.marks(an object) not only student["marks"]
+class StudentResponse(StudentCreate):
+    model_config=ConfigDict(from_attributes=True) #{marks=90} accessing this is quite difficult as it is dict (marks=80) this is object
+    @computed_field
+    @property
+    def grade(self) -> str:
+        if self.marks>=90:
+            return "A+"
+        elif self.marks>=80:
+            return "A"
+        elif self.marks>=70:
+            return "B"
+        elif self.marks>=60:
+            return "C"
+        else:
+            return "F"
+
+#part 7: get_db()- one session per request
+#opens a session, gives it to the endpoint, always closes it, replaces load_data/save_data
+"""
+wht this func does is it opens a session, pauses at yield while the endpoint does its work and once the ep gets its work done
+the session will be closed
+"""
+def get_db():
+    db=SessionLocal()   #responsibe for opening the session for our db
+    try:
+        yield db    #until endpoint db se vapas na aa jaye
+    finally:
+        db.close()    #as soon as endpoint returns from db,close the db in order to ensure security
+
+#part 8: create the fastapi app
+from fastapi import FastAPI, Path, Depends
+from sqlalchemy.orm import Session
+app=FastAPI()
+
+#part 9: GET one student
+@app.get("/student/{student_id}",response_model=StudentResponse())
+def get_student(
+    student_id : str=Path(..., description="the Id of the student"),
+    db: Session= Depends(get_db)  #we r fetching data from db not from json so we create a session for db
+):    #depends get_db => before running this endpoint, run the get_db() func and give me wht it returns
+    student=db.get(StudentDB, student_id)   #in sql it will be converted like this select...where id="S001"
+    if student is None:
+        raise HTTPException(status_code=404, detail=f"Student with the Id '{student_id}' not found")
+    return student
+
+#part 10: POST- create a student
+@app.post('/CreateStudent',response_model=StudentResponse, status_code=201)
