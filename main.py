@@ -102,15 +102,56 @@ from sqlalchemy.orm import Session
 app=FastAPI()
 
 #part 9: GET one student
-@app.get("/student/{student_id}",response_model=StudentResponse())
+@app.get("/student/{student_id}",response_model=StudentResponse)
 def get_student(
     student_id : str=Path(..., description="the Id of the student"),
     db: Session= Depends(get_db)  #we r fetching data from db not from json so we create a session for db
 ):    #depends get_db => before running this endpoint, run the get_db() func and give me wht it returns
-    student=db.get(StudentDB, student_id)   #in sql it will be converted like this select...where id="S001"
+    student=db.get(Student, student_id)   #in sql it will be converted like this select...where id="S001"
     if student is None:
         raise HTTPException(status_code=404, detail=f"Student with the Id '{student_id}' not found")
     return student
 
 #part 10: POST- create a student
+from sqlalchemy.exc import IntegrityError
 @app.post('/CreateStudent',response_model=StudentResponse, status_code=201)
+def create_student(student : StudentCreate,
+                   db : Session=Depends(get_db)):
+    if db.get(Student, student.id):
+        raise HTTPException(status_code=400, detail=f"student with ID'{student_id}' already exists")
+    new_student=Student(**student.model_dump())    #** means whtever is in json format convert into object nd model_dump means : => = colon replaced by =
+    db.add(new_student)
+    try:
+        db.commit()
+    except IntegrityError:
+        raise HTTPException(status_code=400,detail=f"roll no '{student.id}' already used by another stud")
+    db.refresh(new_student)
+    return new_student
+
+#part 11:PUT update a student
+@app.put('/UpdateStudent/{student_id}')
+def update_student(student_update : StudentUpdate,
+                   student_id : str=Path(..., description="id of the student")):
+    student=db.get(Student, student_id)
+    if student is None:
+        raise HTTPException(status_code=404,deatil=f"student with id '{student_id}' does not found")
+    changes=student_update.model_dump(exclude_unset=True)   #update only the fields sent by the user
+    for key, value in changes.items():
+        setattr(student,key,value)
+    try:
+        db.commit()
+    except IntegrityError:
+            raise HTTPException(status_code=400,detail=f"roll no '{student.id}' already used by another stud")
+    db.refresh(student)
+    return student
+
+#part 12: delete
+@app.delete("/DeleteStudent/{student_id}")
+def DeleteStudent(student_id:str=Path(..., description="id of the student"),
+                  db : Session=Depends(get_db)):
+    student=db.get(Student,student_id)
+    if student is None:
+            raise HTTPException(status_code=404,detail=f"student with id '{student_id}' does not found")
+    db.delete(student)
+    db.commit()
+    return {"message": f"student '{student_id}' deleted successfully"}
