@@ -3,7 +3,6 @@ import os
 from dotenv import load_dotenv
 load_dotenv()
 DATABASE_URL = os.getenv("DATABASE_URL")
-print(DATABASE_URL)
 
 #part 2: create the engine(connection to postgresql)
 from sqlalchemy import create_engine, text, Column, String, Integer
@@ -69,7 +68,7 @@ class StudentUpdate(BaseModel):   #pydantic model
 #from_attributes=true lets pydantic read student.marks(an object) not only student["marks"]
 class StudentResponse(StudentCreate):
     model_config=ConfigDict(from_attributes=True) #{marks=90} accessing this is quite difficult as it is dict (marks=80) this is object
-    @computed_field
+    @computed_field                #fron_att=true so tht pydantic can read data from db object
     @property
     def grade(self) -> str:
         if self.marks>=90:
@@ -101,8 +100,9 @@ from fastapi import FastAPI, Path, Depends
 from sqlalchemy.orm import Session
 app=FastAPI()
 
+#tags basically adds a particular endpoint to its respective group
 #part 9: GET one student
-@app.get("/student/{student_id}",response_model=StudentResponse)
+@app.get("/student/{student_id}",response_model=StudentResponse, tags=["GET ROUTE"])
 def get_student(
     student_id : str=Path(..., description="the Id of the student"),
     db: Session= Depends(get_db)  #we r fetching data from db not from json so we create a session for db
@@ -114,7 +114,7 @@ def get_student(
 
 #part 10: POST- create a student
 from sqlalchemy.exc import IntegrityError
-@app.post('/CreateStudent',response_model=StudentResponse, status_code=201)
+@app.post('/CreateStudent',response_model=StudentResponse, status_code=201, tags=["POST ROUTE"])
 def create_student(student : StudentCreate,
                    db : Session=Depends(get_db)):
     if db.get(Student, student.id):
@@ -129,9 +129,10 @@ def create_student(student : StudentCreate,
     return new_student
 
 #part 11:PUT update a student
-@app.put('/UpdateStudent/{student_id}')
+@app.put('/UpdateStudent/{student_id}', tags=["PUT ROUTE"])
 def update_student(student_update : StudentUpdate,
-                   student_id : str=Path(..., description="id of the student")):
+                   student_id : str=Path(..., description="id of the student"),
+                   db : Session=Depends(get_db)):
     student=db.get(Student, student_id)
     if student is None:
         raise HTTPException(status_code=404,deatil=f"student with id '{student_id}' does not found")
@@ -146,7 +147,7 @@ def update_student(student_update : StudentUpdate,
     return student
 
 #part 12: delete
-@app.delete("/DeleteStudent/{student_id}")
+@app.delete("/DeleteStudent/{student_id}", tags=["DELETE ROUTE"])
 def DeleteStudent(student_id:str=Path(..., description="id of the student"),
                   db : Session=Depends(get_db)):
     student=db.get(Student,student_id)
